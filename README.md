@@ -248,3 +248,24 @@ This mod enables the use of additional languages in a similar way CustomKnight d
                       Copyright (c) 2025 SFGrenade
                       Licensed under the EUPL-1.2
 https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+
+## Building for Hollow Knight 1.5.12620 (Unity 6)
+
+Point `HollowKnightRefs` at a **copy** of the game's `Managed` directory with Modding API v78 and SFCore installed. The existing build targets copy the result into `HollowKnightRefs/Mods/LanguageSupport`, so do not use your regular game directory for a development build.
+
+```sh
+python3 -m pip install -r tools/requirements.txt
+dotnet build -c Release -p:HollowKnightRefs=/path/to/test-copy/Managed
+```
+
+The project detects `TeamCherry.Localization.dll` and builds against the Unity 6 localization and legacy `TMProOld` types. It generates a font bundle in `obj/fontbundle/` by changing only the font script namespace; the original resource, glyphs, atlases and fallback fonts are retained. The generated bundle is embedded under the existing resource name and needs no Python installation at runtime. On Windows, use `-p:PythonExecutable=python` if necessary.
+
+Older game/API references keep the original localization types and original font bundle. The current `setup-hk` workflow still supplies API v77 references; the Unity 6 path must also be built and tested with v78 references before releasing it.
+
+To check that migration preserved the serialized font assets:
+
+```sh
+python3 tools/verify_font_bundle.py Resources/58k_characters_fixed_compressed obj/fontbundle/58k_characters_fixed_compressed
+```
+
+See [compatibility test notes](docs/compatibility-testing.md) for the tested scope.

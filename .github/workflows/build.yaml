@@ -33,6 +33,14 @@ jobs:
           apiPath: HkRefs
           dependencyFilePath: master/ModDependencies.txt
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install font migration dependency
+        run: python3 -m pip install -r tools/requirements.txt
+        working-directory: master
+
       - name: Install dependencies master
         run: dotnet restore
         shell: bash
