@@ -29,10 +29,47 @@ This mod enables the use of additional languages in a similar way CustomKnight d
     1. See below for a table of available Language Codes.
 6. Translate the files
 7. Open `MainMenu.txt`
-8. Add a line at the top that says `<entry name="LANG_##">Language Name Here</entry>`, which `##` being the same Language Code from step 5
+8. Set the language name inside the existing `<entries>...</entries>` element, with each entry on its own line:
+    1. On Hollow Knight 1.5.12620, change the copied `LANG_CURRENT` entry from `English` to the language's own name.
+    2. Add or update `<entry name="LANG_##">Language Name Here</entry>`, replacing `##` with the Language Code from step 5. Keep this entry for older game versions.
+    3. Do not add duplicate entries. An existing `LANG_CURRENT` takes precedence over `LANG_##`.
 9. Start the game
 10. The language should now be selectable in the options
 11. Please open an issue or pull request at https://github.com/SFGrenade/LanguageSupport-Repo, so others can use the translation as well!
+
+## Building for Hollow Knight 1.5.12620 (Unity 6)
+
+Point `HollowKnightRefs` at a **copy** of the game's `Managed` directory with Modding API v78 and SFCore installed. The existing build targets copy the result into `HollowKnightRefs/Mods/LanguageSupport`, so do not use your regular game directory for a development build.
+
+```sh
+python3 -m pip install -r tools/requirements.txt
+dotnet build -c Release -p:HollowKnightRefs=/path/to/test-copy/Managed
+```
+
+The compatibility target is Hollow Knight 1.5.12620 with Modding API v78. The project detects `TeamCherry.Localization.dll` and builds against that version's localization and legacy `TMProOld` types. It generates a font bundle in `obj/fontbundle/` by changing only the font script namespace; the original resource, glyphs, atlases and fallback fonts are retained. The generated bundle is embedded under the existing resource name. Python and UnityPy are build dependencies only; players do not need them. On Windows, use `-p:PythonExecutable=python` if necessary.
+
+Older game/API references keep the original localization types and original font bundle. Build each game target with its matching references; the resulting DLLs are target-specific.
+
+CI compiles both targets. It uses the common Unity/framework references supplied by `setup-hk`; the current target overlays the checksum-pinned v78 API assemblies, including localization and hook assemblies. This checks compilation against the shared API surface. Runtime validation uses the full 1.5.12620 references in the separate game copy described in the test notes. CI artifacts are separated by target; release files use the current target by default and name the legacy files explicitly.
+
+To check that migration preserved the serialized font assets:
+
+```sh
+python3 tools/test_verify_font_bundle.py
+python3 tools/verify_font_bundle.py Resources/58k_characters_fixed_compressed obj/fontbundle/58k_characters_fixed_compressed
+```
+
+See [compatibility test notes](docs/compatibility-testing.md) for the tested scope.
+
+### Older translation packs on Unity 6
+
+Hollow Knight 1.5.12620 displays the active language name using `MainMenu/LANG_CURRENT`. When a custom `MainMenu.txt` lacks that entry but contains `LANG_<code>`, LanguageSupport supplies a `LANG_CURRENT` alias in memory. Existing `LANG_CURRENT` entries take precedence, and no language file is rewritten. This adapts the language-name entry only; it does not translate text or migrate other text IDs.
+
+Run the dependency-free parser checks with:
+
+```sh
+dotnet run --project tests/LanguageNameCompatibility
+```
 
 ## Table of available Language Codes
 

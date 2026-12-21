@@ -17,18 +17,23 @@
     <AssemblyOriginatorKeyFile>../sgKey.snk</AssemblyOriginatorKeyFile>
     <HollowKnightRefs>../HkRefs</HollowKnightRefs>
     <ExportDir>bin/Publish</ExportDir>
+    <PythonExecutable Condition="'$(PythonExecutable)' == ''">python3</PythonExecutable>
     <!--<GenerateDocumentationFile>true</GenerateDocumentationFile>-->
   </PropertyGroup>
   <Import Project="LocalOverrides.targets" Condition="Exists('LocalOverrides.targets')" />
   <Import Project="build_steps.targets" />
+  <PropertyGroup Condition="Exists('$(HollowKnightRefs)/TeamCherry.Localization.dll')">
+    <DefineConstants>$(DefineConstants);HK_UNITY6</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)' == 'Release' AND Exists('$(AssemblyOriginatorKeyFile)') ">
     <SignAssembly>true</SignAssembly>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="$(HollowKnightRefs)/*.dll" />
+    <Reference Include="$(HollowKnightRefs)/*.dll" Exclude="$(HollowKnightRefs)/unityscenerepacker.dll" />
     <Reference Condition="!Exists('../SFCore/SFCore.csproj')" Include="$(HollowKnightRefs)/Mods/SFCore/SFCore.dll" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
     <Folder Include="Resources" />
     <Folder Include="src" />
     <Folder Include="test" />
@@ -38,9 +43,16 @@
     <None Include="README.md" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Resources/58k_characters_fixed_compressed" />
+    <EmbeddedResource Condition="!Exists('$(HollowKnightRefs)/TeamCherry.Localization.dll')" Include="Resources/58k_characters_fixed_compressed" />
+    <EmbeddedResource Condition="Exists('$(HollowKnightRefs)/TeamCherry.Localization.dll')" Include="obj/fontbundle/58k_characters_fixed_compressed" LogicalName="LanguageSupport.Resources.58k_characters_fixed_compressed" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Condition="Exists('../SFCore/SFCore.csproj')" Include="../SFCore/SFCore.csproj" />
   </ItemGroup>
+  <Target Name="MigrateLegacyFontBundle" BeforeTargets="PrepareForBuild"
+          Condition="Exists('$(HollowKnightRefs)/TeamCherry.Localization.dll')"
+          Inputs="Resources/58k_characters_fixed_compressed;tools/migrate_font_bundle.py"
+          Outputs="obj/fontbundle/58k_characters_fixed_compressed">
+    <Exec Command="&quot;$(PythonExecutable)&quot; tools/migrate_font_bundle.py Resources/58k_characters_fixed_compressed obj/fontbundle/58k_characters_fixed_compressed" />
+  </Target>
 </Project>

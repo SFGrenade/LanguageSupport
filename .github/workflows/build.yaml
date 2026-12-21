@@ -1,75 +1,120 @@
 name: Full Build
 
 permissions:
-  contents: write
+  contents: read
 
 on:
   push:
     branches: [ master ]
     tags: [ '*' ]
+  pull_request:
+    branches: [ master ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ legacy, unity6 ]
 
     steps:
-      - name: Get tag number from tag string
-        id: tag_number
-        if: ${{ startsWith( github.ref, 'refs/tags/' ) }}
-        run: |
-          orig_tag="${{ github.ref_name }}"
-          echo "tag_number=${orig_tag/v/}" >> $GITHUB_OUTPUT
-        shell: bash
-
-      - name: Checkout master
+      - name: Checkout revision under test
         uses: actions/checkout@v7
         with:
-          ref: master
           path: master
+          persist-credentials: false
 
-      - name: Setup MAPI
+      - name: Setup common references and dependencies
         uses: BadMagic100/setup-hk@v3
         with:
           apiPath: HkRefs
           dependencyFilePath: master/ModDependencies.txt
 
-      - name: Install dependencies master
-        run: dotnet restore
+      - name: Check legacy reference baseline
+        run: test ! -f HkRefs/TeamCherry.Localization.dll
+
+      # setup-hk supplies shared Unity/framework references and mod dependencies.
+      # Overlay the pinned API assemblies to compile the Unity 6 code path.
+      - name: Install Modding API v78 references
+        if: matrix.target == 'unity6'
         shell: bash
+        run: |
+          curl --fail --location --retry 3 \
+            https://github.com/hk-modding/api/releases/download/1.5.12620-78/moddingapi.v78.windows.zip \
+            --output api-v78.zip
+          echo '2215288bdff23f2cd5df4df1af81da09238c67bef4318ea61bc132523d19b4f0  api-v78.zip' | sha256sum --check
+          unzip -o api-v78.zip -d HkRefs
+          test -f HkRefs/TeamCherry.Localization.dll
+          test -f HkRefs/MMHOOK_TeamCherry.Localization.dll
+
+      - uses: actions/setup-python@v5
+        if: matrix.target == 'unity6'
+        with:
+          python-version: '3.11'
+
+      - name: Install font migration dependency
+        if: matrix.target == 'unity6'
+        run: python3 -m pip install -r tools/requirements.txt
         working-directory: master
 
-      - name: Build master
-        run: dotnet build -c Release /p:AssemblyVersion=${{ steps.tag_number.outputs.tag_number }}
-        shell: bash
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test language name compatibility
+        run: dotnet run --project tests/LanguageNameCompatibility -c Release
         working-directory: master
 
-      - name: Prepare master artifacts for release
+      - name: Build selected target
+        shell: bash
+        working-directory: master
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          version_args=()
+          if [[ "$IS_TAG" == 'true' ]]; then
+            version_args+=("-p:AssemblyVersion=${TAG_NAME#v}")
+          fi
+          dotnet build -c Release "${version_args[@]}"
+
+      - name: Verify font migration and regression tests
+        if: matrix.target == 'unity6'
+        working-directory: master
+        run: |
+          python3 tools/test_verify_font_bundle.py
+          python3 tools/verify_font_bundle.py Resources/58k_characters_fixed_compressed obj/fontbundle/58k_characters_fixed_compressed
+
+      - name: Upload target artifacts
         uses: christopherhx/gitea-upload-artifact@v7
         with:
-          name: Publish-Master
+          name: Publish-${{ matrix.target }}
           path: master/bin/Publish
 
   release:
-    if: ${{ startsWith( github.ref, 'refs/tags/' ) }}
-    needs:
-      - build
-
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    needs: build
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download Artifacts
+      - name: Download artifacts
         uses: christopherhx/gitea-download-artifact@v8
         with:
           path: artifacts
 
-      - name: Get build details
-        id: details
-        run: |
-          sha="$(sed '4q;d' artifacts/Publish-Master/LanguageSupport/SHA.txt)"
-          ver="${{ github.ref_name }}"
-          echo "archiveHash=$sha" >> $GITHUB_OUTPUT
-          echo "buildVersion=$ver" >> $GITHUB_OUTPUT
+      - name: Prepare version-specific releases
         shell: bash
+        run: |
+          mkdir release
+          cp artifacts/Publish-unity6/LanguageSupport/LanguageSupport.{zip,dll} release/
+          cp artifacts/Publish-legacy/LanguageSupport/LanguageSupport.zip release/LanguageSupport-legacy.zip
+          cp artifacts/Publish-legacy/LanguageSupport/LanguageSupport.dll release/LanguageSupport-legacy.dll
+          cd release
+          sha256sum *.zip *.dll > SHA256SUMS.txt
 
       - name: Release
         uses: softprops/action-gh-release@v3
@@ -77,14 +122,10 @@ jobs:
           draft: false
           generate_release_notes: true
           fail_on_unmatched_files: true
-          tag_name: ${{ steps.details.outputs.buildVersion }}
+          tag_name: ${{ github.ref_name }}
           body: |
-            SHA256 of LanguageSupport.zip: ${{ steps.details.outputs.archiveHash }}  
-            Attachments:  
-            - LanguageSupport.zip
-              - to be used for the ModInstaller
-            - LanguageSupport.dll
-              - the mod, also inside LanguageSupport.zip
-          files: |
-            artifacts/Publish-Master/LanguageSupport/LanguageSupport.zip
-            artifacts/Publish-Master/LanguageSupport/LanguageSupport.dll
+            LanguageSupport.zip and LanguageSupport.dll target Hollow Knight 1.5.12620 / Modding API v78.
+            LanguageSupport-legacy.zip and LanguageSupport-legacy.dll target the older Modding API v77 game.
+            Use the ZIP for installation; when installing a legacy DLL manually, rename it to LanguageSupport.dll.
+            Checksums are included in SHA256SUMS.txt.
+          files: release/*
