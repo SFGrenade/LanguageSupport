@@ -282,7 +282,12 @@ public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
         {
             if (File.Exists($"{_dir}/{LanguageApi.CurrentLanguage()}/{sheetTitle}.txt"))
             {
-                return File.ReadAllText($"{_dir}/{LanguageApi.CurrentLanguage()}/{sheetTitle}.txt");
+                string contents = File.ReadAllText($"{_dir}/{LanguageApi.CurrentLanguage()}/{sheetTitle}.txt");
+#if HK_UNITY6
+                if (sheetTitle == "MainMenu")
+                    return LanguageNameCompatibility.WithCurrentName(contents, LanguageApi.CurrentLanguage().ToString());
+#endif
+                return contents;
             }
         }
         return ret;

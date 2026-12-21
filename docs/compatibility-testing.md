@@ -22,3 +22,9 @@ Windows game build 1.5.12620 (Steam build 22529139, Unity 6000.0.61f1), Wine 11 
 - Saved the NL fixture language on exit and restarted to check restoration before any test-induced language switch.
 
 No translated text, language-specific menu override, generated font bundle, game assembly or test-game copy is included in this change. Native Linux/macOS runtime rendering was not tested.
+
+## Legacy language-name compatibility
+
+The parser checks cover creation of the missing `LANG_CURRENT` alias, preservation of the legacy key and other values, repeated loading, existing names (including an explicitly empty name), missing language-specific names, invalid XML and prohibited DTDs. The shim is used only for custom `MainMenu` sheets on Unity 6 and never writes language files.
+
+Validation of the compatibility shim: 13 parser checks passed. The isolated game loaded an NL fixture containing only `LANG_NL` and resolved `LANG_CURRENT` to the legacy name. An SV fixture containing both entries retained its explicit `LANG_CURRENT`. Both files remained byte-for-byte unchanged. The complete Norwegian pack still matched all 4,092 runtime lookups. Added aliases are placed on their own line for the game's language reader.

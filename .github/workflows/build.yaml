@@ -41,6 +41,14 @@ jobs:
         run: python3 -m pip install -r tools/requirements.txt
         working-directory: master
 
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test language name compatibility
+        run: dotnet run --project tests/LanguageNameCompatibility -c Release
+        working-directory: master
+
       - name: Install dependencies master
         run: dotnet restore
         shell: bash

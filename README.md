@@ -269,3 +269,13 @@ python3 tools/verify_font_bundle.py Resources/58k_characters_fixed_compressed ob
 ```
 
 See [compatibility test notes](docs/compatibility-testing.md) for the tested scope.
+
+### Older translation packs on Unity 6
+
+Hollow Knight 1.5.12620 displays the active language name using `MainMenu/LANG_CURRENT`. When a custom `MainMenu.txt` lacks that entry but contains `LANG_<code>`, LanguageSupport supplies a `LANG_CURRENT` alias in memory. Existing `LANG_CURRENT` entries take precedence, and no language file is rewritten. This adapts the language-name entry only; it does not translate text or migrate other text IDs.
+
+Run the dependency-free parser checks with:
+
+```sh
+dotnet run --project tests/LanguageNameCompatibility
+```

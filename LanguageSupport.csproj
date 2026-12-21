@@ -33,6 +33,7 @@
     <Reference Condition="!Exists('../SFCore/SFCore.csproj')" Include="$(HollowKnightRefs)/Mods/SFCore/SFCore.dll" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
     <Folder Include="Resources" />
     <Folder Include="src" />
     <Folder Include="test" />
