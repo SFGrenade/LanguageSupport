@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Xml;
 
 namespace LanguageSupport;
@@ -41,10 +42,22 @@ internal static class LanguageNameCompatibility
 
         var currentName = (XmlElement)legacyName.CloneNode(true);
         currentName.SetAttribute("name", "LANG_CURRENT");
-        // Keep the added entry on its own line for the game's language reader.
+        // Separate entries so ReadToFollowing does not skip the newly added one
+        // after ReadElementContentAsString advances the game's XML reader.
         root.AppendChild(document.CreateWhitespace("\n"));
         root.AppendChild(currentName);
         root.AppendChild(document.CreateWhitespace("\n"));
-        return document.OuterXml;
+
+        var result = new StringBuilder();
+        using (var writer = XmlWriter.Create(result, new XmlWriterSettings
+        {
+            OmitXmlDeclaration = true,
+            // Keep character-reference CRs intact when the game parses the result.
+            NewLineHandling = NewLineHandling.Entitize
+        }))
+        {
+            document.WriteTo(writer);
+        }
+        return result.ToString();
     }
 }

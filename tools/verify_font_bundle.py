@@ -4,6 +4,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import UnityPy
+from UnityPy.streams import EndianBinaryReader
 
 
 def inventory(path):
@@ -15,11 +16,19 @@ def inventory(path):
             result[key] = obj.read_typetree()
         else:
             result[key] = hashlib.sha256(obj.get_raw_data()).hexdigest()
-    return result
+    resources = {
+        name: hashlib.sha256(file.bytes).hexdigest()
+        for name, file in env.file.files.items()
+        if isinstance(file, EndianBinaryReader)
+    }
+    return result, resources
 
 
 def verify(source, migrated):
-    before, after = inventory(source), inventory(migrated)
+    before, before_resources = inventory(source)
+    after, after_resources = inventory(migrated)
+    if before_resources != after_resources:
+        raise ValueError('Streamed resource payload or inventory changed')
     if before.keys() != after.keys():
         raise ValueError('Object inventory changed')
     changed = 0
@@ -36,7 +45,7 @@ def verify(source, migrated):
             raise ValueError(f'Asset payload changed: {key}')
     if changed != 1:
         raise ValueError(f'Expected one migrated script, found {changed}')
-    print(f'PASS: {len(before)} objects; only the TMP script namespace changed')
+    print(f'PASS: {len(before)} objects and {len(before_resources)} streamed resources; only the TMP script namespace changed')
 
 
 if __name__ == '__main__':

@@ -351,7 +351,7 @@ public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
         var tmp = ReflectionHelper.GetField<ChangeFontByLanguage, TextMeshPro>(self, "tmpro");
         tmp.font = _fa;
 #if HK_UNITY6
-        // Existing text objects can retain a material preset for their old atlas.
+        // Keep the material paired with the font even when the font setter is a no-op.
         tmp.fontSharedMaterial = _fa.material;
 #endif
 
