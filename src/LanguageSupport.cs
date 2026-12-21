@@ -3,17 +3,26 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Security.Cryptography;
 using GlobalEnums;
 using JetBrains.Annotations;
-using Language;
 using Modding;
 using Mono.Cecil.Cil;
 using MonoMod.Cil;
-using TMPro;
 using UnityEngine;
 using Object = UnityEngine.Object;
 using SFCore.Generics;
+
+#if HK_UNITY6
+using TeamCherry.Localization;
+using LanguageApi = TeamCherry.Localization.Language;
+using LanguageHooks = On.TeamCherry.Localization.Language;
+using TMProOld;
+#else
+using Language;
+using LanguageApi = Language.Language;
+using LanguageHooks = On.Language.Language;
+using TMPro;
+#endif
 
 namespace LanguageSupport;
 
@@ -27,6 +36,7 @@ public class LsGlobalSettings
 public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
 {
     internal static LanguageSupport Instance;
+    private bool _initialized;
     private readonly string _dir;
 
     private readonly string _folder = "LanguageSupport";
@@ -47,7 +57,7 @@ public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
         InitLanguage();
 
         // late because otherwise we'd override shit
-        On.Language.Language.SwitchLanguage_LanguageCode += OnLanguageSwitchLanguage;
+        LanguageHooks.SwitchLanguage_LanguageCode += OnLanguageSwitchLanguage;
 
         Log("~LanguageSupport");
     }
@@ -62,14 +72,27 @@ public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
         if (GlobalSettings.lastSelectedLanguage != LanguageCode.N)
         {
             GameManager.instance.gameSettings.gameLanguage = (SupportedLanguages)GlobalSettings.lastSelectedLanguage;
-            Language.Language.SwitchLanguage(GlobalSettings.lastSelectedLanguage);
+            LanguageApi.SwitchLanguage(GlobalSettings.lastSelectedLanguage);
             GameManager.instance.RefreshLocalization();
-            UIManager.instance.RefreshAchievementsList();
+            RefreshAchievementEntries();
         }
 
-        foreach (var t in Object.FindObjectsOfType<UnityEngine.UI.MenuLanguageSetting>()) t.RefreshControls();
+        foreach (var menu in Resources.FindObjectsOfTypeAll<UnityEngine.UI.MenuLanguageSetting>())
+            if (menu.gameObject.scene.IsValid()) menu.RefreshControls();
+
+        _initialized = true;
 
         Log("Initialized");
+    }
+
+    private static void RefreshAchievementEntries()
+    {
+#if HK_UNITY6
+        foreach (var entry in Resources.FindObjectsOfTypeAll<MenuAchievement>())
+            if (entry.gameObject.scene.IsValid()) entry.Refresh();
+#else
+        UIManager.instance.RefreshAchievementsList();
+#endif
     }
 
     private void InitCallbacks()
@@ -78,8 +101,8 @@ public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
         // Hooks
         ModHooks.ApplicationQuitHook += ResetLanguageBeforeGameCloses;
 
-        On.Language.Language.HasLanguageFile += OnLanguageHasLanguageFile;
-        On.Language.Language.GetLanguageFileContents += OnLanguageGetLanguageFileContents;
+        LanguageHooks.HasLanguageFile += OnLanguageHasLanguageFile;
+        LanguageHooks.GetLanguageFileContents += OnLanguageGetLanguageFileContents;
         On.UnityEngine.UI.MenuLanguageSetting.RefreshAvailableLanguages += OnMenuLanguageSettingRefreshAvailableLanguages;
         On.UnityEngine.UI.MenuLanguageSetting.PushUpdateOptionList += OnMenuLanguageSettingPushUpdateOptionList;
         IL.UnityEngine.UI.MenuLanguageSetting.RefreshCurrentIndex += IlMenuLanguageSettingRefreshCurrentIndex;
@@ -94,11 +117,12 @@ public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
         // Hooks
         ModHooks.ApplicationQuitHook -= ResetLanguageBeforeGameCloses;
 
-        On.Language.Language.SwitchLanguage_LanguageCode -= OnLanguageSwitchLanguage;
-        On.Language.Language.HasLanguageFile -= OnLanguageHasLanguageFile;
-        On.Language.Language.GetLanguageFileContents -= OnLanguageGetLanguageFileContents;
+        LanguageHooks.SwitchLanguage_LanguageCode -= OnLanguageSwitchLanguage;
+        LanguageHooks.HasLanguageFile -= OnLanguageHasLanguageFile;
+        LanguageHooks.GetLanguageFileContents -= OnLanguageGetLanguageFileContents;
         On.UnityEngine.UI.MenuLanguageSetting.RefreshAvailableLanguages -= OnMenuLanguageSettingRefreshAvailableLanguages;
         On.UnityEngine.UI.MenuLanguageSetting.PushUpdateOptionList -= OnMenuLanguageSettingPushUpdateOptionList;
+        IL.UnityEngine.UI.MenuLanguageSetting.RefreshCurrentIndex -= IlMenuLanguageSettingRefreshCurrentIndex;
 
         On.ChangeFontByLanguage.SetFont -= OnChangeFontByLanguageSetFont;
         Log("~DeinitCallbacks");
@@ -174,7 +198,10 @@ public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
             using Stream s = asm.GetManifestResourceStream("LanguageSupport.Resources.58k_characters_fixed_compressed");
             if (s == null) return;
 
-            _abFa = AssetBundle.LoadFromStream(s);
+            // LZ4 bundles can read assets lazily, after this stream has been disposed.
+            using var buffer = new MemoryStream();
+            s.CopyTo(buffer);
+            _abFa = AssetBundle.LoadFromMemory(buffer.ToArray());
             Object.DontDestroyOnLoad(_abFa);
         }
 
@@ -204,8 +231,8 @@ public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
             Object.DontDestroyOnLoad(_fa);
         }
 
-        Language.Language.LoadAvailableLanguages();
-        Language.Language.LoadLanguage();
+        LanguageApi.LoadAvailableLanguages();
+        LanguageApi.LoadLanguage();
         Log("~InitLanguage");
     }
 
@@ -216,24 +243,26 @@ public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
         DeinitCallbacks();
 
         GameManager.instance.gameSettings.gameLanguage = SupportedLanguages.EN;
-        Language.Language.SwitchLanguage(LanguageCode.EN);
+        LanguageApi.SwitchLanguage(LanguageCode.EN);
         GameManager.instance.RefreshLocalization();
-        UIManager.instance.RefreshAchievementsList();
+        RefreshAchievementEntries();
 
         Log("~ResetLanguageBeforeGameCloses");
     }
 
-    private bool OnLanguageSwitchLanguage(On.Language.Language.orig_SwitchLanguage_LanguageCode orig, LanguageCode code)
+    private bool OnLanguageSwitchLanguage(LanguageHooks.orig_SwitchLanguage_LanguageCode orig, LanguageCode code)
     {
         Log($"!OnLanguageSwitchLanguage(code={code})");
 
-        GlobalSettings.lastSelectedLanguage = code;
+        bool switched = orig(code);
+        // API preloading switches to EN before Initialize restores the saved language.
+        if (_initialized && switched) GlobalSettings.lastSelectedLanguage = code;
 
         Log("~OnLanguageSwitchLanguage");
-        return orig(code);
+        return switched;
     }
 
-    private bool OnLanguageHasLanguageFile(On.Language.Language.orig_HasLanguageFile orig, string lang, string sheetTitle)
+    private bool OnLanguageHasLanguageFile(LanguageHooks.orig_HasLanguageFile orig, string lang, string sheetTitle)
     {
         var ret = orig(lang, sheetTitle);
         if (!ret)
@@ -246,14 +275,14 @@ public class LanguageSupport : GlobalSettingsMod<LsGlobalSettings>
         return ret;
     }
 
-    private string OnLanguageGetLanguageFileContents(On.Language.Language.orig_GetLanguageFileContents orig, string sheetTitle)
+    private string OnLanguageGetLanguageFileContents(LanguageHooks.orig_GetLanguageFileContents orig, string sheetTitle)
     {
         string ret = orig(sheetTitle);
         if (ret == string.Empty)
         {
-            if (File.Exists($"{_dir}/{Language.Language.CurrentLanguage()}/{sheetTitle}.txt"))
+            if (File.Exists($"{_dir}/{LanguageApi.CurrentLanguage()}/{sheetTitle}.txt"))
             {
-                return File.ReadAllText($"{_dir}/{Language.Language.CurrentLanguage()}/{sheetTitle}.txt");
+                return File.ReadAllText($"{_dir}/{LanguageApi.CurrentLanguage()}/{sheetTitle}.txt");
             }
         }
         return ret;
